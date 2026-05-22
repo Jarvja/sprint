@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>HACK_FACE</title>
+  <style>
+    :root {
+      --g: #00ff41; --c: #00e5ff; --r: #ff0040;
+    }
+    *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+    html,body{width:100%;height:100%;overflow:hidden;background:#000;
+      font-family:'Courier New',Courier,monospace;color:var(--g);touch-action:none}
+
+    /* ── LOADING ─────────────────────── */
+    #loading{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;
+      align-items:center;justify-content:center;z-index:999;gap:18px}
+    #loading h1{font-size:clamp(22px,9vw,38px);letter-spacing:.3em;color:var(--g);
+      text-shadow:0 0 24px var(--g),0 0 60px rgba(0,255,65,.25);
+      animation:flkr 1.8s infinite}
+    @keyframes flkr{0%,100%{opacity:1}92%{opacity:1}93%{opacity:.4}95%{opacity:1}96%{opacity:.6}98%{opacity:1}}
+    .bar-outer{width:min(240px,68vw);height:3px;background:rgba(0,255,65,.12);
+      border:1px solid rgba(0,255,65,.25)}
+    .bar-inner{height:100%;background:var(--g);box-shadow:0 0 10px var(--g);
+      width:0;transition:width .35s ease}
+    #lstatus{font-size:11px;letter-spacing:.15em;opacity:.55;min-height:16px;text-align:center}
+    #lerror{color:var(--r);font-size:13px;max-width:290px;text-align:center;
+      display:none;line-height:1.6;white-space:pre-line}
+
+    /* ── APP ─────────────────────────── */
+    #app{position:fixed;inset:0;display:flex;flex-direction:column;opacity:0;transition:opacity .5s}
+    #app.on{opacity:1}
+
+    #camwrap{position:relative;flex:1;overflow:hidden;background:#000}
+    #video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+      transform:scaleX(-1);opacity:0;pointer-events:none}
+    #canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+
+    /* scanlines */
+    #scanlines{position:absolute;inset:0;pointer-events:none;
+      background:repeating-linear-gradient(0deg,transparent,transparent 3px,
+        rgba(0,255,65,.022) 3px,rgba(0,255,65,.022) 4px)}
+
+    /* HUD */
+    #hud{position:absolute;inset:0;pointer-events:none}
+    .cor{position:absolute;width:22px;height:22px;border-color:rgba(0,255,65,.5);border-style:solid}
+    .tl{top:10px;left:10px;border-width:2px 0 0 2px}
+    .tr{top:10px;right:10px;border-width:2px 2px 0 0}
+    .bl{bottom:0;left:10px;border-width:0 0 2px 2px}
+    .br{bottom:0;right:10px;border-width:0 2px 2px 0}
+
+    #hud-bar{position:absolute;top:0;left:0;right:0;
+      padding:calc(10px + env(safe-area-inset-top)) 14px 8px;
+      display:flex;align-items:center;justify-content:space-between;pointer-events:auto}
+    #rec{font-size:10px;letter-spacing:.2em;color:var(--r);text-shadow:0 0 8px var(--r)}
+    #faceinfo{font-size:10px;letter-spacing:.12em;opacity:.65}
+    #snapbtn{width:36px;height:36px;border:2px solid rgba(0,255,65,.35);border-radius:50%;
+      background:rgba(0,255,65,.08);cursor:pointer;font-size:17px;
+      display:flex;align-items:center;justify-content:center}
+    #snapbtn:active{background:rgba(0,255,65,.3)}
+
+    #badge{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+      font-size:13px;letter-spacing:.25em;color:var(--c);
+      text-shadow:0 0 14px var(--c);pointer-events:none;
+      opacity:0;transition:opacity .3s}
+    #badge.show{opacity:1}
+
+    /* ── PANEL ───────────────────────── */
+    #panel{background:rgba(0,0,0,.9);border-top:1px solid rgba(0,255,65,.18);
+      padding:10px 12px calc(10px + env(safe-area-inset-bottom));user-select:none}
+
+    #sliders{display:flex;gap:10px;margin-bottom:10px}
+    .slg{flex:1;display:flex;flex-direction:column;gap:3px}
+    .sll{font-size:9px;letter-spacing:.18em;opacity:.5}
+    input[type=range]{width:100%;height:22px;-webkit-appearance:none;appearance:none;
+      background:rgba(0,255,65,.07);border:1px solid rgba(0,255,65,.22);
+      border-radius:2px;outline:none}
+    input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;
+      background:var(--g);border-radius:2px;box-shadow:0 0 8px var(--g);cursor:pointer}
+
+    #frow{display:flex;gap:7px;overflow-x:auto;-webkit-overflow-scrolling:touch;
+      scrollbar-width:none;padding-bottom:2px}
+    #frow::-webkit-scrollbar{display:none}
+    .fb{flex-shrink:0;padding:7px 12px;font-family:inherit;font-size:11px;
+      letter-spacing:.1em;background:rgba(0,255,65,.04);
+      border:1px solid rgba(0,255,65,.2);color:rgba(0,255,65,.65);
+      cursor:pointer;white-space:nowrap;border-radius:3px;transition:all .1s}
+    .fb.on{background:rgba(0,255,65,.17);border-color:var(--g);color:#fff;
+      box-shadow:0 0 10px rgba(0,255,65,.3),inset 0 0 6px rgba(0,255,65,.1)}
+
+    #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;
+      z-index:800;transition:opacity .06s}
+  </style>
+</head>
+<body>
+
+<div id="loading">
+  <h1>HACK_FACE</h1>
+  <div class="bar-outer"><div class="bar-inner" id="bar"></div></div>
+  <div id="lstatus">KÄYNNISTETÄÄN…</div>
+  <div id="lerror"></div>
+</div>
+
+<div id="app">
+  <div id="camwrap">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="canvas"></canvas>
+    <div id="scanlines"></div>
+    <div id="hud">
+      <div class="cor tl"></div><div class="cor tr"></div>
+      <div class="cor bl"></div><div class="cor br"></div>
+      <div id="hud-bar">
+        <div id="rec">⬤ REC</div>
+        <div id="badge"></div>
+        <div id="faceinfo">KASVOT: <span id="fc">0</span></div>
+        <div id="snapbtn">📷</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="panel">
+    <div id="sliders">
+      <div class="slg"><div class="sll">TEHOKKUUS</div><input type="range" id="s1" min="0" max="100" value="80"></div>
+      <div class="slg"><div class="sll">KOKO</div><input type="range" id="s2" min="0" max="100" value="60"></div>
+      <div class="slg"><div class="sll">VÄÄRISTYS</div><input type="range" id="s3" min="0" max="100" value="40"></div>
+    </div>
+    <div id="frow"></div>
+  </div>
+</div>
+<div id="flash"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.0.7/dist/blazeface.min.js"></script>
+<script>
+'use strict';
+
+/* ── REFS ───────────────────────────── */
+const video  = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx    = canvas.getContext('2d');
+const barEl  = document.getElementById('bar');
+const stEl   = document.getElementById('lstatus');
+const errEl  = document.getElementById('lerror');
+const loadEl = document.getElementById('loading');
+const appEl  = document.getElementById('app');
+const fcEl   = document.getElementById('fc');
+const badgeEl= document.getElementById('badge');
+const flashEl= document.getElementById('flash');
+const s1 = document.getElementById('s1');
+const s2 = document.getElementById('s2');
+const s3 = document.getElementById('s3');
+
+/* ── STATE ──────────────────────────── */
+let model = null;
+let faces = [];
+let curFilter = 'none';
+let lastDetect = 0;
+const DETECT_MS = 80;
+
+// Matrix state
+let matCols = [];
+
+// Glitch tick
+let glitchTick = 0;
+
+/* ── FILTERS ────────────────────────── */
+const FILTERS = [
+  {id:'none',    name:'∅ EI FILTTERI'},
+  {id:'dog',     name:'🐶 KOIRA'},
+  {id:'cat',     name:'🐱 KISSA'},
+  {id:'rainbow', name:'🌈 SATEENKAARI'},
+  {id:'deer',    name:'🦌 PEURA'},
+  {id:'devil',   name:'😈 PIRU'},
+  {id:'angel',   name:'😇 ENKELI'},
+  {id:'alien',   name:'👽 AVARUUSOLENTO'},
+  {id:'beauty',  name:'💄 KAUNEUS'},
+  {id:'neon',    name:'🔆 NEON'},
+  {id:'glitch',  name:'⚡ GLITCH'},
+  {id:'pixel',   name:'🔲 PIKSELI'},
+  {id:'matrix',  name:'💻 MATRIX'},
+];
+
+/* ── BUILD BUTTONS ──────────────────── */
+const frow = document.getElementById('frow');
+FILTERS.forEach(f => {
+  const btn = document.createElement('button');
+  btn.className = 'fb' + (f.id === 'none' ? ' on' : '');
+  btn.textContent = f.name;
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.fb').forEach(b => b.classList.remove('on'));
+    btn.classList.add('on');
+    curFilter = f.id;
+    badgeEl.textContent = f.name;
+    badgeEl.classList.add('show');
+    clearTimeout(badgeEl._t);
+    badgeEl._t = setTimeout(() => badgeEl.classList.remove('show'), 1600);
+    if (f.id === 'matrix') initMatrix();
+    if (f.id === 'none') { faces = []; fcEl.textContent = '0'; }
+  });
+  frow.appendChild(btn);
+});
+
+/* ── SNAPSHOT ───────────────────────── */
+document.getElementById('snapbtn').addEventListener('click', () => {
+  flashEl.style.opacity = '1';
+  setTimeout(() => { flashEl.style.opacity = '0'; }, 130);
+  canvas.toBlob(blob => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'hackface_' + Date.now() + '.png';
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 2000);
+  }, 'image/png');
+});
+
+/* ── CAMERA ─────────────────────────── */
+async function setupCamera() {
+  setStatus('YHDISTETÄÄN KAMERAAN…', 15);
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: 'user', width: {ideal:1280}, height: {ideal:720} },
+    audio: false
+  });
+  video.srcObject = stream;
+  return new Promise(res => {
+    video.onloadedmetadata = () => {
+      video.play().then(res).catch(res);
+    };
+  });
+}
+
+function syncCanvas() {
+  const vw = video.videoWidth  || 640;
+  const vh = video.videoHeight || 480;
+  if (canvas.width !== vw || canvas.height !== vh) {
+    canvas.width  = vw;
+    canvas.height = vh;
+    if (curFilter === 'matrix') initMatrix();
+  }
+}
+
+/* ── COORD MAPPING ──────────────────── */
+// BlazeFace coords are in video space; canvas mirrors x
+function mx(x)  { return canvas.width - (x / (video.videoWidth  || canvas.width)  * canvas.width);  }
+function my(y)  { return               y / (video.videoHeight || canvas.height) * canvas.height; }
+function mL(lm) { return {x: mx(lm[0]), y: my(lm[1])}; }
+
+function parsePred(pred) {
+  const lx = mx(pred.topLeft[0]);
+  const rx = mx(pred.bottomRight[0]);
+  const ty = my(pred.topLeft[1]);
+  const by = my(pred.bottomRight[1]);
+  const bb = {
+    left: Math.min(lx,rx), right: Math.max(lx,rx),
+    top: ty, bottom: by,
+    width: Math.abs(rx-lx), height: by-ty,
+    cx: (lx+rx)/2, cy: (ty+by)/2
+  };
+  // landmarks: 0=rightEye,1=leftEye,2=nose,3=mouth,4=rightEar,5=leftEar
+  const lm = pred.landmarks.map(l => mL(l));
+  return {bb, lm};
+}
+
+/* ── RENDER LOOP ─────────────────────── */
+async function loop(ts) {
+  requestAnimationFrame(loop);
+  if (video.readyState < 2) return;
+  syncCanvas();
+
+  // Draw video mirrored
+  ctx.save();
+  ctx.translate(canvas.width, 0);
+  ctx.scale(-1, 1);
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  ctx.restore();
+
+  const intensity = s1.value / 100;
+  const size      = s2.value / 100;
+  const distort   = s3.value / 100;
+
+  // Matrix is a full-canvas effect, no face needed
+  if (curFilter === 'matrix') {
+    drawMatrix(intensity);
+    applyHudEffects(intensity);
+    return;
+  }
+
+  // Face detection
+  if (model && curFilter !== 'none' && ts - lastDetect > DETECT_MS) {
+    lastDetect = ts;
+    try {
+      const raw = await model.estimateFaces(video, false);
+      faces = raw;
+      fcEl.textContent = faces.length;
+    } catch(_) {}
+  }
+
+  // Per-face filters
+  if (curFilter !== 'none' && faces.length > 0) {
+    faces.forEach(pred => {
+      const {bb, lm} = parsePred(pred);
+      applyFaceFilter(curFilter, bb, lm, intensity, size, distort);
+    });
+  }
+
+  // Post-process full-canvas effects
+  applyHudEffects(intensity);
+}
+
+function applyFaceFilter(id, bb, lm, i, s, d) {
+  switch(id) {
+    case 'dog':     drawDog(bb, lm, i, s);    break;
+    case 'cat':     drawCat(bb, lm, i, s);    break;
+    case 'rainbow': drawRainbow(bb, lm, i, s); break;
+    case 'deer':    drawDeer(bb, lm, i, s);   break;
+    case 'devil':   drawDevil(bb, lm, i, s);  break;
+    case 'angel':   drawAngel(bb, lm, i, s);  break;
+    case 'alien':   drawAlien(bb, lm, i, s, d); break;
+    case 'beauty':  drawBeauty(bb, lm, i);    break;
+    case 'pixel':   drawPixel(bb, i, s);      break;
+    case 'glitch':  drawGlitch(bb, i);        break;
+    case 'neon':    drawNeonFace(bb, lm, i);  break;
+  }
+}
+
+function applyHudEffects(intensity) {
+  if (curFilter === 'glitch') {
+    glitchTick++;
+    if (glitchTick % 14 < 5) fullGlitch(intensity);
+  }
+}
+
+/* ══════════════════════════════════════
+   UTILITY
+══════════════════════════════════════ */
+function rr(x, y, w, h, r) {          // rounded rect PATH
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.lineTo(x+w-r,y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w,y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r,y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x,y+r); ctx.quadraticCurveTo(x,y,x+r,y);
+  ctx.closePath();
+}
+
+/* ══════════════════════════════════════
+   🐶  DOG
+══════════════════════════════════════ */
+function drawDog(bb, lm, I, S) {
+  const sc = (0.35 + S*0.9) * (bb.width/180);
+  const [,, nose, mouth] = lm;
+  ctx.globalAlpha = Math.min(I*1.1, 1);
+
+  dogEar(bb.left  + bb.width*.1, bb.top + bb.height*.05, sc, true);
+  dogEar(bb.right - bb.width*.1, bb.top + bb.height*.05, sc, false);
+
+  // Snout
+  const sw = 58*sc, sh = 36*sc, sy = nose.y - 4*sc;
+  ctx.fillStyle = '#c68642';
+  rr(nose.x - sw/2, sy, sw, sh, sw*.45);
+  ctx.fill();
+
+  // Nose
+  ctx.fillStyle = '#1a0800';
+  ctx.beginPath();
+  ctx.ellipse(nose.x, sy+7*sc, 17*sc, 11*sc, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.38)';
+  ctx.beginPath();
+  ctx.ellipse(nose.x-6*sc, sy+2*sc, 5*sc, 3*sc, -.5, 0, Math.PI*2); ctx.fill();
+
+  // Tongue
+  const tw=27*sc, th=40*sc, ty=mouth.y+2*sc;
+  ctx.fillStyle = '#ff6ba0';
+  rr(mouth.x - tw/2, ty, tw, th, tw/2); ctx.fill();
+  ctx.strokeStyle = '#d84a7e'; ctx.lineWidth = 2*sc;
+  ctx.beginPath(); ctx.moveTo(mouth.x, ty+4*sc); ctx.lineTo(mouth.x, ty+th-5*sc); ctx.stroke();
+
+  ctx.globalAlpha = 1;
+}
+
+function dogEar(x, y, sc, left) {
+  const ew=52*sc, eh=80*sc;
+  ctx.save(); ctx.translate(x, y);
+  if (!left) ctx.scale(-1,1);
+  ctx.fillStyle='#8B4513';
+  ctx.beginPath();
+  ctx.moveTo(0,0);
+  ctx.bezierCurveTo(-ew*.7,-eh*.25,-ew*.9,eh*.7,0,eh);
+  ctx.bezierCurveTo(ew*.55,eh*.7,ew*.3,-eh*.1,0,0);
+  ctx.fill();
+  ctx.fillStyle='#d2874e';
+  ctx.save(); ctx.scale(.58,.58); ctx.translate(0,eh*.28);
+  ctx.beginPath();
+  ctx.moveTo(0,0);
+  ctx.bezierCurveTo(-ew*.7,-eh*.25,-ew*.9,eh*.7,0,eh);
+  ctx.bezierCurveTo(ew*.55,eh*.7,ew*.3,-eh*.1,0,0);
+  ctx.fill();
+  ctx.restore(); ctx.restore();
+}
+
+/* ══════════════════════════════════════
+   🐱  CAT
+══════════════════════════════════════ */
+function drawCat(bb, lm, I, S) {
+  const sc = (0.35 + S*0.9) * (bb.width/180);
+  const [rEye, lEye, nose] = lm;
+  ctx.globalAlpha = Math.min(I*1.1, 1);
+
+  catEar(rEye.x, bb.top+5, sc, false);
+  catEar(lEye.x, bb.top+5, sc, true);
+
+  // Triangle nose
+  const ns = 14*sc;
+  ctx.fillStyle = '#ff9eb5';
+  ctx.beginPath();
+  ctx.moveTo(nose.x, nose.y+ns);
+  ctx.lineTo(nose.x-ns, nose.y-ns*.4);
+  ctx.lineTo(nose.x+ns, nose.y-ns*.4);
+  ctx.closePath(); ctx.fill();
+
+  // Whiskers
+  ctx.strokeStyle='rgba(255,255,255,.9)'; ctx.lineWidth=1.7*sc; ctx.lineCap='round';
+  [[-1,-4],[0,0],[1,4]].forEach(([oy,ox])=>{
+    ctx.beginPath(); ctx.moveTo(nose.x+10*sc, nose.y+oy*8*sc);
+    ctx.lineTo(nose.x+(68+ox*8)*sc, nose.y+oy*11*sc); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(nose.x-10*sc, nose.y+oy*8*sc);
+    ctx.lineTo(nose.x-(68+ox*8)*sc, nose.y+oy*11*sc); ctx.stroke();
+  });
+
+  ctx.globalAlpha = 1;
+}
+
+function catEar(x, y, sc, flip) {
+  const es=50*sc;
+  ctx.save(); ctx.translate(x,y);
+  if(flip) ctx.scale(-1,1);
+  ctx.fillStyle='#888';
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(-es*.55,-es); ctx.lineTo(es*.55,-es*.2); ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#ff9eb5';
+  ctx.save(); ctx.scale(.55,.55); ctx.translate(0,-es*.18);
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(-es*.55,-es); ctx.lineTo(es*.55,-es*.2); ctx.closePath(); ctx.fill();
+  ctx.restore(); ctx.restore();
+}
+
+/* ══════════════════════════════════════
+   🌈  RAINBOW VOMIT
+══════════════════════════════════════ */
+const RCols = ['#ff0000','#ff6600','#ffff00','#00cc00','#0066ff','#8800cc'];
+function drawRainbow(bb, lm, I, S) {
+  const mouth = lm[3];
+  const sc = (0.5 + S*0.7) * (bb.width/180);
+  const bw = bb.width*1.9, bh = 20*sc;
+  ctx.globalAlpha = Math.min(I*.9, 1);
+  RCols.forEach((col, i) => {
+    const wave = Math.sin(Date.now()/550 + i*.9) * 5*sc;
+    const y = mouth.y + i*bh + wave;
+    const g = ctx.createLinearGradient(mouth.x-bw/2,y,mouth.x+bw/2,y);
+    g.addColorStop(0,'transparent'); g.addColorStop(.07,col);
+    g.addColorStop(.93,col); g.addColorStop(1,'transparent');
+    ctx.fillStyle = g;
+    rr(mouth.x-bw/2, y, bw, bh*.88, 4); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+}
+
+/* ══════════════════════════════════════
+   🦌  DEER
+══════════════════════════════════════ */
+function drawDeer(bb, lm, I, S) {
+  const sc = (0.35 + S*0.9) * (bb.width/180);
+  const [rEye, lEye, nose] = lm;
+  ctx.globalAlpha = Math.min(I*1.1, 1);
+
+  deerEar(rEye.x+5, bb.top+12, sc, false);
+  deerEar(lEye.x-5, bb.top+12, sc, true);
+  antler(rEye.x-5, bb.top-5, sc, false);
+  antler(lEye.x+5, bb.top-5, sc, true);
+
+  ctx.fillStyle='#7a3a10';
+  ctx.beginPath(); ctx.ellipse(nose.x,nose.y,17*sc,11*sc,0,0,Math.PI*2); ctx.fill();
+
+  // Spots
+  ctx.fillStyle='rgba(255,255,255,.65)';
+  [[-22,.16],[14,.23],[-3,.1]].forEach(([dx,dy])=>{
+    ctx.beginPath(); ctx.ellipse(bb.cx+dx*sc,bb.top+bb.height*dy,6*sc,4*sc,0,0,Math.PI*2); ctx.fill();
+  });
+  ctx.globalAlpha=1;
+}
+
+function deerEar(x,y,sc,flip) {
+  ctx.save(); ctx.translate(x,y);
+  if(flip) ctx.scale(-1,1);
+  ctx.fillStyle='#8B4513';
+  ctx.beginPath(); ctx.ellipse(-18*sc,-18*sc,17*sc,28*sc,-.5,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#ffb6c1';
+  ctx.beginPath(); ctx.ellipse(-18*sc,-18*sc,9*sc,18*sc,-.5,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
+function antler(x,y,sc,flip) {
+  ctx.save(); ctx.translate(x,y);
+  if(flip) ctx.scale(-1,1);
+  ctx.strokeStyle='#5C3317'; ctx.lineCap='round';
+  ctx.lineWidth=5*sc;
+  ctx.beginPath(); ctx.moveTo(0,0);
+  ctx.bezierCurveTo(-8,-28*sc,-18,-58*sc,-8,-88*sc); ctx.stroke();
+  ctx.lineWidth=3*sc;
+  [[-40*sc,-52*sc],[-28*sc,-74*sc]].forEach(([bx,by])=>{
+    ctx.beginPath(); ctx.moveTo(-10*sc,by*.62); ctx.lineTo(bx,by); ctx.stroke();
+  });
+  ctx.restore();
+}
+
+/* ══════════════════════════════════════
+   😈  DEVIL
+══════════════════════════════════════ */
+function drawDevil(bb, lm, I, S) {
+  const sc=(0.35+S*0.9)*(bb.width/180);
+  const [rEye,lEye]=lm;
+  ctx.globalAlpha=I*.25; ctx.fillStyle='#ff0000';
+  ctx.fillRect(bb.left,bb.top,bb.width,bb.height);
+  ctx.globalAlpha=Math.min(I*1.1,1);
+  horn(rEye.x-8, bb.top+14, sc, false);
+  horn(lEye.x+8, bb.top+14, sc, true);
+  ctx.globalAlpha=1;
+}
+
+function horn(x,y,sc,flip){
+  ctx.save(); ctx.translate(x,y);
+  if(flip) ctx.scale(-1,1);
+  ctx.fillStyle='#cc0000';
+  ctx.beginPath();
+  ctx.moveTo(0,0);
+  ctx.bezierCurveTo(-12*sc,-18*sc,-18*sc,-48*sc,0,-70*sc);
+  ctx.bezierCurveTo(5*sc,-60*sc,10*sc,-28*sc,14*sc,0);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle='#ff3333';
+  ctx.beginPath();
+  ctx.moveTo(0,-8); ctx.bezierCurveTo(-4*sc,-22*sc,-6*sc,-48*sc,0,-64*sc);
+  ctx.bezierCurveTo(2*sc,-52*sc,3*sc,-28*sc,5*sc,-8); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+/* ══════════════════════════════════════
+   😇  ANGEL
+══════════════════════════════════════ */
+function drawAngel(bb, lm, I, S) {
+  const sc=(0.4+S*0.8)*(bb.width/180);
+  ctx.globalAlpha=I*.15; ctx.fillStyle='#fffacd';
+  ctx.fillRect(bb.left-20,bb.top-20,bb.width+40,bb.height+40);
+  ctx.globalAlpha=Math.min(I,1);
+
+  const hy=bb.top-18*sc, hrx=bb.width*.47, hry=12*sc;
+  ctx.shadowColor='#ffd700'; ctx.shadowBlur=20;
+  ctx.strokeStyle='#ffd700'; ctx.lineWidth=5*sc;
+  ctx.beginPath(); ctx.ellipse(bb.cx,hy,hrx,hry,0,0,Math.PI*2); ctx.stroke();
+  ctx.shadowBlur=0;
+  ctx.strokeStyle='rgba(255,255,180,.55)'; ctx.lineWidth=2*sc;
+  ctx.beginPath(); ctx.ellipse(bb.cx,hy,hrx*.78,hry*.7,0,0,Math.PI*2); ctx.stroke();
+
+  ctx.globalAlpha=1;
+}
+
+/* ══════════════════════════════════════
+   👽  ALIEN
+══════════════════════════════════════ */
+function drawAlien(bb, lm, I, S, D) {
+  const sc=(0.35+S*0.9)*(bb.width/180);
+  const [rEye,lEye,,mouth]=lm;
+  ctx.globalAlpha=I*.3; ctx.fillStyle='#00ff41';
+  ctx.fillRect(bb.left,bb.top,bb.width,bb.height);
+  ctx.globalAlpha=Math.min(I*1.05,1);
+
+  const erx=(22+D*22)*sc, ery=(18+D*18)*sc;
+  [rEye,lEye].forEach(eye=>{
+    ctx.fillStyle='#000';
+    ctx.beginPath(); ctx.ellipse(eye.x,eye.y,erx,ery,0,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#7700cc';
+    ctx.beginPath(); ctx.ellipse(eye.x,eye.y,erx*.55,ery*.55,0,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#cc44ff';
+    ctx.beginPath(); ctx.ellipse(eye.x-erx*.18,eye.y-ery*.18,erx*.15,ery*.12,0,0,Math.PI*2); ctx.fill();
+  });
+
+  ctx.strokeStyle='#00ff41'; ctx.lineWidth=2.5*sc; ctx.lineCap='round';
+  ctx.beginPath();
+  ctx.moveTo(mouth.x-18*sc, mouth.y);
+  ctx.bezierCurveTo(mouth.x-8*sc,mouth.y+7*sc,mouth.x+8*sc,mouth.y+7*sc,mouth.x+18*sc,mouth.y);
+  ctx.stroke();
+
+  ctx.globalAlpha=1;
+}
+
+/* ══════════════════════════════════════
+   💄  BEAUTY
+══════════════════════════════════════ */
+function drawBeauty(bb, lm, I) {
+  const g = ctx.createRadialGradient(bb.cx,bb.cy,0,bb.cx,bb.cy,bb.width*.75);
+  g.addColorStop(0,`rgba(255,212,192,${I*.26})`);
+  g.addColorStop(.65,`rgba(255,212,192,${I*.1})`);
+  g.addColorStop(1,'rgba(255,212,192,0)');
+  ctx.fillStyle=g; ctx.fillRect(bb.left-40,bb.top-40,bb.width+80,bb.height+80);
+
+  // Blush
+  const [rEye,lEye]=lm;
+  [rEye,lEye].forEach(eye=>{
+    const bg=ctx.createRadialGradient(eye.x,eye.y+32,0,eye.x,eye.y+32,30);
+    bg.addColorStop(0,`rgba(255,90,90,${I*.2})`);
+    bg.addColorStop(1,'rgba(255,90,90,0)');
+    ctx.fillStyle=bg;
+    ctx.beginPath(); ctx.ellipse(eye.x,eye.y+32,30,19,0,0,Math.PI*2); ctx.fill();
+  });
+}
+
+/* ══════════════════════════════════════
+   🔆  NEON FACE
+══════════════════════════════════════ */
+function drawNeonFace(bb, lm, I) {
+  const t=Date.now()/1000;
+  const cols=['#ff00ff','#00ffff','#ff9900','#00ff41','#ff0055'];
+  const col=cols[Math.floor(t*1.5)%cols.length];
+
+  ctx.shadowColor=col; ctx.shadowBlur=22*I;
+  ctx.strokeStyle=col; ctx.lineWidth=3;
+  ctx.globalAlpha=Math.min(I,1);
+
+  // Face oval
+  ctx.beginPath();
+  ctx.ellipse(bb.cx,bb.cy,bb.width*.46,bb.height*.52,0,0,Math.PI*2);
+  ctx.stroke();
+
+  // Eye circles
+  lm.slice(0,2).forEach(eye=>{
+    ctx.beginPath(); ctx.arc(eye.x,eye.y,12,0,Math.PI*2); ctx.stroke();
+  });
+
+  ctx.shadowBlur=0; ctx.globalAlpha=1;
+}
+
+/* ══════════════════════════════════════
+   ⚡  GLITCH per-face
+══════════════════════════════════════ */
+function drawGlitch(bb, I) {
+  const cw=canvas.width;
+  ctx.globalCompositeOperation='screen';
+  ctx.globalAlpha=I*.45;
+  const off=Math.floor(I*12+4);
+  ctx.fillStyle='rgba(255,0,0,.7)';
+  for(let i=0;i<3;i++){
+    const y=bb.top+Math.random()*bb.height;
+    ctx.fillRect(bb.left+Math.random()*20,y,bb.width,2);
+  }
+  ctx.fillStyle='rgba(0,255,255,.7)';
+  for(let i=0;i<3;i++){
+    const y=bb.top+Math.random()*bb.height;
+    ctx.fillRect(bb.left-off,y,bb.width,2);
+  }
+  ctx.globalCompositeOperation='source-over';
+  ctx.globalAlpha=1;
+}
+
+function fullGlitch(I) {
+  const cw=canvas.width, ch=canvas.height;
+  for(let i=0;i<4;i++){
+    const y=Math.floor(Math.random()*ch);
+    const h=Math.floor(Math.random()*16+3);
+    const dx=(Math.random()<.5?1:-1)*Math.floor(Math.random()*14*I+2);
+    try{
+      const d=ctx.getImageData(0,y,cw,h);
+      ctx.putImageData(d,dx,y);
+    }catch(_){}
+  }
+  ctx.globalCompositeOperation='screen';
+  ctx.globalAlpha=.25*I;
+  ctx.fillStyle='#ff0000'; ctx.fillRect(0,Math.random()*ch,cw,2);
+  ctx.fillStyle='#00ffff'; ctx.fillRect(4,Math.random()*ch,cw,2);
+  ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1;
+}
+
+/* ══════════════════════════════════════
+   🔲  PIXEL
+══════════════════════════════════════ */
+function drawPixel(bb, I, S) {
+  const block=Math.max(4,Math.round(36*I*(.15+S*.85)));
+  const x=Math.max(0,Math.floor(bb.left));
+  const y=Math.max(0,Math.floor(bb.top));
+  const w=Math.min(Math.floor(bb.width),canvas.width-x);
+  const h=Math.min(Math.floor(bb.height),canvas.height-y);
+  if(w<1||h<1) return;
+  const img=ctx.getImageData(x,y,w,h), d=img.data;
+  for(let py=0;py<h;py+=block){
+    for(let px2=0;px2<w;px2+=block){
+      let r=0,g=0,b=0,cnt=0;
+      const ey=Math.min(py+block,h), ex=Math.min(px2+block,w);
+      for(let by=py;by<ey;by++) for(let bx=px2;bx<ex;bx++){
+        const i2=(by*w+bx)*4; r+=d[i2];g+=d[i2+1];b+=d[i2+2];cnt++;
+      }
+      r=r/cnt|0; g=g/cnt|0; b=b/cnt|0;
+      for(let by=py;by<ey;by++) for(let bx=px2;bx<ex;bx++){
+        const i2=(by*w+bx)*4; d[i2]=r;d[i2+1]=g;d[i2+2]=b;
+      }
+    }
+  }
+  ctx.putImageData(img,x,y);
+}
+
+/* ══════════════════════════════════════
+   💻  MATRIX
+══════════════════════════════════════ */
+function initMatrix() {
+  const cols=Math.floor(canvas.width/14)||38;
+  matCols=Array.from({length:cols},(_,i)=>({
+    x:i*14, y:Math.random()*canvas.height,
+    speed:0.7+Math.random()*2.8
+  }));
+}
+
+function drawMatrix(I) {
+  ctx.fillStyle=`rgba(0,0,0,${0.07+I*.1})`;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.font='13px Courier New';
+  matCols.forEach(col=>{
+    const bright=Math.random()>.92;
+    ctx.fillStyle=bright?'#fff':`rgba(0,255,65,${0.45+I*.55})`;
+    ctx.fillText(String.fromCharCode(0x30A0+Math.floor(Math.random()*96)), col.x, col.y);
+    col.y+=col.speed*(1+I*2);
+    if(col.y>canvas.height){col.y=0;col.speed=0.7+Math.random()*2.8;}
+  });
+}
+
+/* ══════════════════════════════════════
+   STATUS HELPERS
+══════════════════════════════════════ */
+function setStatus(msg, pct) {
+  stEl.textContent=msg;
+  if(pct!==undefined) barEl.style.width=pct+'%';
+}
+function showError(msg) {
+  errEl.style.display='block'; errEl.textContent=msg;
+  stEl.textContent='';
+}
+
+/* ══════════════════════════════════════
+   INIT
+══════════════════════════════════════ */
+async function init() {
+  try {
+    setStatus('KÄYNNISTETÄÄN…', 5);
+    await new Promise(r=>setTimeout(r,150));
+
+    await setupCamera();
+    setStatus('KAMERA OK ✓', 40);
+
+    setStatus('LADATAAN TF BACKEND…', 50);
+    await tf.ready();
+    setStatus('BACKEND: '+tf.getBackend().toUpperCase(), 62);
+
+    setStatus('LADATAAN KASVOMALLI…', 70);
+    model = await blazeface.load();
+    setStatus('MALLI VALMIS ✓', 95);
+
+    await new Promise(r=>setTimeout(r,350));
+    setStatus('JÄRJESTELMÄ ONLINE ✓', 100);
+    await new Promise(r=>setTimeout(r,400));
+
+    loadEl.style.display='none';
+    appEl.classList.add('on');
+    requestAnimationFrame(loop);
+
+  } catch(err) {
+    console.error(err);
+    showError(
+      '❌ VIRHE: '+err.message+
+      '\n\nVarmista:\n• Salli kamera (Safari → Asetukset)\n• Käytä HTTPS-yhteyttä\n• Safari tai Chrome'
+    );
+  }
+}
+
+init();
+</script>
+</body>
+</html>
